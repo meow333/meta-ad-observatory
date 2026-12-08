@@ -20,6 +20,11 @@ Channel links and other link buttons open a new tab. When a channel profile URL 
 Use Export CSV, Export JSON, or Export details in the demographic section to save results.
 The server also saves completed searches under META-RESEARCH/outputs.
 
+Vercel uses api/index.mjs through vercel.json, with the runtime config and public assets included.
+The Vercel handler does not write search snapshots to disk. History and downloads use browser storage.
+Set META_ACCESS_TOKEN, META_APP_SECRET, and META_APP_ID in Vercel environment variables.
+Local npm start and npm run dev continue to save snapshots in outputs/.
+
 The country selector uses checkout-markets.mjs, a local snapshot of the currency mapping
 in omnibuz_builder.io/site/pricing.mjs, which supplies /api/pricing to public/checkout.js.
 Keep the snapshot and pricingVersion in sync when checkout markets change.

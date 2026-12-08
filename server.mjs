@@ -40,8 +40,12 @@ export function validateSearch(input) {
   };
 }
 
-export function createServer({ fetchImpl = fetch, persist = true, waitImpl, credentialsImpl = readCredentials } = {}) {
-  return http.createServer(async (request, response) => {
+export function createServer(options = {}) {
+  return http.createServer(createRequestHandler(options));
+}
+
+export function createRequestHandler({ fetchImpl = fetch, persist = true, waitImpl, credentialsImpl = readCredentials } = {}) {
+  return async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     try {
       const credentials = url.pathname.startsWith('/api/') ? await credentialsImpl() : {};
@@ -183,7 +187,7 @@ export function createServer({ fetchImpl = fetch, persist = true, waitImpl, cred
       if (response.headersSent) { response.write(`data: ${JSON.stringify({ type: 'error', message: error.message })}\n\n`); return response.end(); }
       json(response, error.code === 'ENOENT' ? 404 : error.details?.httpStatus ?? 400, { error: error.message });
     }
-  });
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

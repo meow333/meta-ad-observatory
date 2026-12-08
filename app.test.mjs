@@ -6,6 +6,7 @@ import { demographics, keywordComparison, channelFollowers } from './data.mjs';
 import { advertiserSummary, filterResearchAds } from './public/shared.mjs';
 import { advertiserProfile } from './profiles.mjs';
 import { createServer, validateSearch } from './server.mjs';
+import vercelHandler from './api/index.mjs';
 import { addAppSecretProof, readCredentials } from './credentials.mjs';
 import { graphRead } from './profiles.mjs';
 import { requestAds, redact } from './research.mjs';
@@ -129,6 +130,16 @@ async function invoke(server, method, url, input, headers = { 'x-meta-access-tok
   server.emit('request', request, response); await ended;
   return { status: response.status, headers: response.headers, text };
 }
+
+test('Vercel entrypoint serves the page, assets, and config without a port listener', async () => {
+  const server = new EventEmitter();
+  server.on('request', vercelHandler);
+  for (const url of ['/', '/history', '/app.js', '/app.css', '/geist-latin.woff2', '/api/config']) {
+    const result = await invoke(server, 'GET', url, undefined, {});
+    assert.equal(result.status, 200, url);
+    assert.ok(result.text.length > 0, url);
+  }
+});
 
 test('the page and configuration load without exposing the env token', async () => {
   const server = createServer({ persist: false });
