@@ -1,0 +1,172 @@
+Omnibuz competitor ad research
+
+The collector searches AI recommendations, search visibility, website enquiries, and shopping readiness.
+These groups follow Omnibuz's current services: https://omnibuz.com/
+Query matches need human review before an advertiser becomes a confirmed competitor.
+
+Run the access test from the Omnibuz project directory:
+node META-RESEARCH/research.mjs --check
+
+Open the one-page tool:
+cd META-RESEARCH
+npm run dev -- --port 3001
+Then open http://localhost:3001 in a browser.
+Search up to eight keywords, separated by commas or new lines.
+Select an ad to inspect its copy, publisher channels, regional reach, and demographics.
+Results show five ads per page. Previous and Next load the next visible rows.
+Follower lookups refresh for the visible advertisers on each page load, with at most two lookups running together.
+Waiting lookups from pages you leave are discarded. Repeated advertisers share one lookup.
+Channel links and other link buttons open a new tab. When a channel profile URL is unavailable, its link opens the original Ad Library entry.
+Use Export CSV, Export JSON, or Export details in the demographic section to save results.
+The server also saves completed searches under META-RESEARCH/outputs.
+
+The country selector imports the same currency mapping used by Stripe checkout:
+omnibuz_builder.io/site/pricing.mjs, which supplies /api/pricing to public/checkout.js.
+All checkout markets selects 29 countries across USD, EUR, GBP, AUD, INR, BRL, JPY, MXN, and KRW.
+The default USD fallback in checkout does not turn every country into a primary target market.
+Other countries remain searchable in the selector.
+The 22 checkout markets in the EU or UK can be queried for commercial-ad reach.
+Turn off Include reach & demographics to query available basic metadata for every selected country.
+Commercial archive coverage outside EU/UK is limited even when reach fields are omitted.
+Australia, Brazil, India, Japan, Mexico, South Korea, and the US also receive public Ad Library links.
+
+Continue with Facebook saves the access token in this browser and renews it after login.
+App ID: 140872018059136. Enable JavaScript SDK login and allow the local domain in Facebook Login settings.
+The developer dashboard may require additional setup before login is available.
+META_APP_SECRET in .env.local signs Graph requests when the app requires appsecret_proof.
+Get this value from App Settings > Basic for the same app that issued the token.
+The server reads changes to .env.local on each API request; no restart is needed.
+The app secret stays on the local server. Browser login sends the access token to that server.
+Use Test Meta connection in the connection dialog or a search error to run a small signed Ad Library request.
+The Token source selector chooses between META_ACCESS_TOKEN from .env.local and the saved browser login.
+The project token is the default when no source has been explicitly chosen. Facebook login selects its saved browser token.
+It reports whether signing was included and separates token errors, proof errors, network errors, and Ad Library access denial.
+This replaces the earlier Graph API Explorer test link, which could not use the project's local app secret.
+Source: https://developers.secure.facebook.com/docs/graph-api/guides/secure-requests
+
+Follower counts are separate for each publishing channel.
+Facebook Page followers need access to the Page metadata; ads_read alone may not provide it.
+Instagram follower lookup needs a linked profile or a known handle plus an accessible professional Instagram account.
+Facebook and Instagram handles appear in each ad's channel links when returned by Meta.
+Missing handles are labeled separately from missing follower counts; Facebook Page IDs remain visible.
+The advertiser editor can save handles observed in Ad Library without requiring a manual follower count.
+Unreturned counts display as unavailable. The advertiser editor can record sourced manual observations.
+Other publishing channels still appear even when Meta provides no follower-count endpoint.
+
+After Meta accepts the access test, run the research:
+node META-RESEARCH/research.mjs
+
+The collector reads META_ACCESS_TOKEN from this folder's .env.local file.
+Outputs contain ad text, advertiser IDs, dates, source links, and available reach values.
+Blank reach values mean unavailable data, not zero reach.
+The default search uses active ads in the UK, Ireland, Netherlands, Germany, and France.
+The two-page limit per search bounds the first collection.
+The JSON search records identify failed searches and searches with more available pages.
+The web tool follows every available cursor automatically, with no search-depth input.
+It requests 100 ads per page and counts unique Library IDs after all keyword searches finish.
+Stop search preserves the received ads as a partial result; errors and repeated cursors also prevent a complete-total label.
+The CLI uses maxPagesPerSearch: null for all pages; a positive number explicitly caps a CLI-only diagnostic run.
+
+After reviewing advertiser relevance, add their Page IDs to pageIds in research-config.json.
+The next run also collects ads from those advertisers without keyword restrictions.
+Each request searches at most ten Page IDs, as Meta requires.
+Repeat the same configuration later to compare reported reach against the latest successful snapshot.
+Only ads present in both snapshots receive a reach change.
+The collector does not schedule future runs.
+
+Read the evidence
+
+Meta's official commercial-ad archive covers UK and EU delivery.
+It does not expose commercial-ad reach for India or the US.
+EU reported reach describes the combined EU audience, including EU countries outside the search filter.
+UK reported reach is separate and depends on field availability in the chosen API version.
+Reach means estimated accounts reached, not clicks or customers.
+Never add reach across ads because the same account can see several ads.
+Ad age and repeated creative are useful research clues, not proof of sales or profit.
+The interval between start and stop dates does not prove continuous delivery.
+The collector preserves negative changes when Meta revises a reported reach figure.
+
+For each relevant ad, record its opening message, customer type, promised outcome, offer, proof, and requested next action.
+Open its destination page and trace the next step: free report, trial, demo, consultation, or checkout.
+Record price, form fields, case studies, and follow-up promises that are visible without submitting another person's details.
+Compare ads with similar ages and audience locations before choosing messages to test.
+Use Omnibuz's own qualified enquiries and paid projects to decide which message sells.
+Competitor reach cannot answer that question by itself.
+
+Initial messages worth investigating
+
+A public ad collection reports a free AI assessment from Cognizo and an agency-replacement offer from Harry Richards SEO / BabyLoveGrowth.
+It also shows a recommendation-focused message from the latter advertiser and an AI visibility score offer from BluShark Digital.
+These examples supply research leads, not verified reach or conversion results.
+The source says it observed the category on December 1, 2026.
+Source: https://www.sprites.ai/ai-search-visibility-ads
+
+For Omnibuz, test a free AI report against a clearly scoped implementation offer.
+Separate local service businesses, B2B software businesses, and online shops.
+Keep each ad focused on one buyer problem and one next action.
+Do not adopt another advertiser's performance claims without evidence for Omnibuz.
+
+API source and field definitions:
+https://business-auth.facebook.com/ads/library/api
+
+Current execution status
+
+META_APP_SECRET is present, and the server generates the app secret proof for each request's access token.
+Live Ad Library searches now succeed; a December 8, 2026 search for AI visibility returned a capped sample of 25 ads.
+Follower access is separate: Meta can return ad reach while denying access to a competitor Page's follower metadata.
+The updated project token was tested on December 8, 2026: signed Ad Library access succeeded,
+competitor follower and identity calls returned Meta error 10, and me/accounts returned no connected Instagram accounts.
+
+US impressions check (December 8, 2026)
+Signed Ad Library probe using the project token, app ID and local app secret requested id,page_name,impressions for AI visibility in US.
+Meta accepted the request and returned five ads; impressions were absent on all five.
+The archive impressions field is documented for political and issue ads, not ordinary commercial competitor ads.
+Source: https://business-auth.facebook.com/ads/library/api
+
+Channel presentation
+Channel rows show returned handles and counts; missing values use a dash.
+The info button opens a floating panel with identity, source, access details and Ad Library links.
+The wordmark reads Omnibuz Labs. Geist variable font is served locally, with normal body spacing and slightly tighter headings.
+
+Browser search archive
+History is stored in IndexedDB, without a three-search retention cap.
+Each received page is saved as a batch; completion saves the full snapshot atomically.
+The History page at /history lists keyword, market, date, ad count, and completion status.
+Open search restores its original ads, query filters, profile observations, manual counts, notes, shortlist, and view settings without an automatic API rerun.
+The Refresh followers button explicitly refreshes profile data when requested.
+Existing browser localStorage history is migrated to IndexedDB and removed only after successful storage.
+History belongs to this browser and origin; JSON export remains available for transfer.
+Channel logo credits are in public/icons/SOURCES.txt. Facebook and Instagram retain their brand colors in either theme.
+
+Overview filters and advertiser grid
+The four overview stats open all ads, the advertiser grid, reported-reach ads, or a keyword picker.
+Advertiser cards group unique Library IDs by Facebook Page ID and honor active filters.
+Cards show matching ad counts, summed reported impression bounds with coverage, and latest ad delivery start.
+Impression ranges sort by their lower bound. Missing impressions stay unavailable, including on older saved searches.
+These impression counts are not necessarily EU-only, and reach is never substituted for impressions.
+The advertiser tab supports impressions, latest start and ad count sorting, 12 cards per page, exact advertiser drill-down, and advertiser CSV export.
+History retains these filters, the view, sort and pagination. Ads remain five per page.
+Start a new search stops an active run, preserves its collected data, flushes History, and opens a blank form.
+
+Pending EU keyword research
+User requested research from all 200 phrases in business/omnibuz-customer-search-keywords-3.txt, allowing 50–60 representative seed queries.
+Prepared research-plans/eu-keywords-10k.json with 60 unique seeds, all 27 EU countries, all ad statuses, a 365-day delivery window, unlimited pagination, and a strict impressions >10,000 cutoff.
+The original 100,000 cutoff was superseded by 10,000.
+Live collection attempted on December 8, 2026. Meta returned code 190/subcode 463: project token expired at 13:00 UTC (18:30 IST).
+A fresh META_ACCESS_TOKEN is required before collection and advertiser CSV export can finish. No completed research CSV exists yet.
+Keep impression ranges and EU reach separate. Missing commercial impressions cannot support an exact impression ranking.
+
+Browser-authenticated research started
+Chrome's saved Facebook login passed the signed /api/test-connection probe on December 8, 2026.
+Live run b905757d-9e03-4d32-8363-8efaa8da8b04 uses that browser token, 60 seed queries, 27 EU countries, active ads and the last 90 days.
+This live scope differs from the prepared plan's all-status/year defaults. Use the saved snapshot's actual filters in reporting.
+The browser tab must stay open for the SSE collection. Full pagination is enabled for all queries.
+watch-keyword-report.mjs is running and will export the final saved snapshot through export-keyword-report.mjs.
+Expected output folder: outputs/eu-keywords-over-10k. It contains separate reported-impression and EU-reach lists and a summary of actual metric availability.
+Do not report collection complete until the snapshot exists and complete is true. The expired .env.local token is not used for this run.
+
+Live progress consistency fix
+New searches clear the previous search's results immediately. Each SSE batch now updates overview cards, keyword counts, advertiser grid and five-row ad list while preserving current view filters.
+In-progress counts are labeled Ads loaded / Search in progress. IndexedDB batches remain the durable page history; live renders do not rewrite full history on every page.
+Run b905757d-9e03-4d32-8363-8efaa8da8b04 ended partial with 6,044 unique ads and 18 search records. WordPress website returned Meta code 1; the browser token expired during Google Business Profile at 2026-12-08 15:00 UTC / 20:30 IST (190/463).
+The report watcher stopped without producing a complete CSV. The raw partial snapshot remains in outputs/web-b905757d-9e03-4d32-8363-8efaa8da8b04.json.

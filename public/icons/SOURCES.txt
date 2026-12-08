@@ -1,0 +1,16 @@
+Channel logo sources, downloaded December 8, 2026.
+These marks identify third-party platforms and do not imply endorsement.
+Facebook: https://www.svgrepo.com/svg/547120/facebook (SVG Repo License; recolored Facebook blue)
+Instagram by Konstantin Filatov: https://www.svgrepo.com/svg/521711/instagram (CC Attribution)
+Author: https://www.figma.com/@thinkcly
+License: https://creativecommons.org/licenses/by/4.0/
+Rendered at interface icon sizes; original SVG paths retained and recolored with an Instagram-style gradient.
+Messenger: https://www.svgrepo.com/svg/303111/facebook-messenger-logo (CC0)
+WhatsApp: https://www.svgrepo.com/svg/327414/logo-whatsapp (CC0)
+Meta, used for Meta Audience Network: https://www.svgrepo.com/svg/431122/meta (CC0)
+Oculus: https://www.svgrepo.com/svg/306497/oculus (CC0)
+Streaming placement symbol: https://www.svgrepo.com/svg/2316/television (CC0)
+Threads: https://github.com/simple-icons/simple-icons/blob/develop/icons/threads.svg (Simple Icons, CC0)
+SVG Repo did not list a Threads brand logo in its Threads catalog when checked.
+SVG Repo licensing: https://www.svgrepo.com/page/licensing/
+Simple Icons license: https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md

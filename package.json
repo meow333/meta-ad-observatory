@@ -1,0 +1,16 @@
+{
+  "name": "omnibuz-ad-observatory",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test research.test.mjs app.test.mjs history.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.9"
+  }
+}

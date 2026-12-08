@@ -1,0 +1,21 @@
+.history-panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.history-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:20px;border-bottom:1px solid var(--line)}
+.history-toolbar select{padding:10px 30px 10px 12px;min-height:40px;font-size:13px}
+.history-summary{display:flex;justify-content:space-between;gap:12px;padding:14px 20px;font-size:12px;color:var(--muted)}
+.history-summary>span:first-child{color:var(--text-strong);font-weight:550}
+.history-table{min-width:720px;table-layout:auto}
+.history-table th{padding:13px 20px;font-size:12px}
+.history-table td{padding:20px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);vertical-align:middle}
+.history-table th:first-child{width:40%}.history-table th:nth-child(2){width:22%}
+.history-table strong{display:block;font-size:14px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+.history-table small{display:block;margin-top:5px;font-size:12px;line-height:1.6}
+.history-table .secondary-button{font-size:12px;white-space:nowrap;padding:8px 12px}
+.history-table .history-ad-count{font-variant-numeric:tabular-nums;color:var(--ink)}
+.history-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:5px;background:var(--surface-hover);color:var(--muted);font-size:12px;white-space:nowrap}
+.history-badge.complete{background:var(--teal-light);color:var(--teal)}
+.history-badge.failed{background:#fff0eb;color:#9d4b38}
+.history-error{margin:0;padding:16px 20px;color:#9d4b38;font-size:13px}
+[data-theme="dark"] .history-badge.failed{background:#382624;color:#f1b8a4}
+[data-theme="dark"] .history-error{color:#f1b8a4}
+.history-panel .empty-state .secondary-button{margin-top:22px}
+@media(max-width:600px){.history-toolbar{padding:14px;gap:10px}.history-toolbar .filter-input{flex-basis:100%}.history-toolbar select{flex:1;min-width:0}.history-summary{padding:14px;flex-wrap:wrap}.history-table td,.history-table th{padding:14px}.header-actions>a.secondary-button{padding:9px;font-size:12px}.page-heading>.primary-button{display:inline-flex;font-size:12px;padding:10px}}

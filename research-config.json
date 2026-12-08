@@ -1,0 +1,25 @@
+{
+  "apiVersion": "v26.0",
+  "countries": ["GB", "IE", "NL", "DE", "FR"],
+  "activeStatus": "ACTIVE",
+  "lookbackDays": 90,
+  "limit": 100,
+  "maxPagesPerSearch": null,
+  "delayMs": 1200,
+  "pageIds": [],
+  "searches": [
+    {"segment": "AI recommendations", "term": "AI visibility"},
+    {"segment": "AI recommendations", "term": "ChatGPT visibility"},
+    {"segment": "AI recommendations", "term": "ChatGPT recommends"},
+    {"segment": "AI recommendations", "term": "generative engine optimization"},
+    {"segment": "AI recommendations", "term": "answer engine optimization"},
+    {"segment": "Search and local visibility", "term": "free SEO audit"},
+    {"segment": "Search and local visibility", "term": "local SEO"},
+    {"segment": "Search and local visibility", "term": "Google Maps leads"},
+    {"segment": "Website enquiries", "term": "website leads"},
+    {"segment": "Website enquiries", "term": "website not converting"},
+    {"segment": "Shopping readiness", "term": "agentic commerce"},
+    {"segment": "Shopping readiness", "term": "ChatGPT shopping"},
+    {"segment": "Shopping readiness", "term": "product feed"}
+  ]
+}
