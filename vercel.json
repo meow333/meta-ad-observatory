@@ -4,7 +4,7 @@
   "buildCommand": "",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": ["research-config.json", "public/**"]
+      "includeFiles": "{research-config.json,public/**}"
     }
   },
   "rewrites": [
