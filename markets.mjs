@@ -1,4 +1,4 @@
-import { currencies, currencyForCountry, pricingVersion } from '../omnibuz_builder.io/site/pricing.mjs';
+import { currencies, currencyForCountry, pricingVersion } from './checkout-markets.mjs';
 
 import { EU } from './public/shared.mjs';
 export { EU };

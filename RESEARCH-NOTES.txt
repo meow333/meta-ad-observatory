@@ -20,8 +20,10 @@ Channel links and other link buttons open a new tab. When a channel profile URL 
 Use Export CSV, Export JSON, or Export details in the demographic section to save results.
 The server also saves completed searches under META-RESEARCH/outputs.
 
-The country selector imports the same currency mapping used by Stripe checkout:
-omnibuz_builder.io/site/pricing.mjs, which supplies /api/pricing to public/checkout.js.
+The country selector uses checkout-markets.mjs, a local snapshot of the currency mapping
+in omnibuz_builder.io/site/pricing.mjs, which supplies /api/pricing to public/checkout.js.
+Keep the snapshot and pricingVersion in sync when checkout markets change.
+The standalone repository does not need the sibling checkout project to build or run.
 All checkout markets selects 29 countries across USD, EUR, GBP, AUD, INR, BRL, JPY, MXN, and KRW.
 The default USD fallback in checkout does not turn every country into a primary target market.
 Other countries remain searchable in the selector.
