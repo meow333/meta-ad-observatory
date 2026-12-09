@@ -15,6 +15,27 @@ import { requestAds, redact } from './research.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
+
+test('Facebook SDK receives a regular callback while token saving remains asynchronous', async () => {
+  const script = await fs.readFile(new URL('./public/app.js', import.meta.url), 'utf8');
+  const start = script.indexOf("$('facebook-login').addEventListener('click',");
+  const end = script.indexOf("$('save-token').addEventListener", start);
+  let clicked, callback, saves = 0, discovered = 0;
+  const errors = [];
+  runInNewContext(script.slice(start, end), {
+    $: id => id === 'facebook-login' ? { addEventListener: (_event, handler) => { clicked = handler; } } : { checked: true },
+    state: { config: { sharedConnectionMode: true } },
+    window: { FB: { login: handler => { assert.equal(Object.prototype.toString.call(handler), '[object Function]'); callback = handler; } } },
+    saveConnection: async token => { assert.equal(token, 'fresh-token'); saves++; },
+    discoverInstagram: () => { discovered++; }, loginError: message => errors.push(message),
+  });
+  clicked();
+  assert.equal(callback({ authResponse: { accessToken: 'fresh-token', expiresIn: 3600, userID: 'owner' } }), undefined);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saves, 1); assert.equal(discovered, 1); assert.deepEqual(errors, []);
+  callback({}); assert.match(errors[0], /cancelled/);
+});
 
 const createServer = options => createProductionServer({ credentialsImpl: readEnvironmentCredentials, ...options });
 const vercelHandler = createVercelHandler({ credentialsImpl: readEnvironmentCredentials });

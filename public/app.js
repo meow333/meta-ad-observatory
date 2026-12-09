@@ -235,12 +235,11 @@ $('facebook-login').addEventListener('click', () => {
   if (!window.FB) { void prepareFacebook(); return; }
   const scope = (state.config?.sharedConnectionMode || $('instagram-permissions').checked) ? 'ads_read,pages_show_list,pages_read_engagement,instagram_basic,instagram_manage_insights' : 'ads_read';
   $('login-error').hidden = true;
-  window.FB.login(async response => {
+  window.FB.login(response => {
     if (!response.authResponse?.accessToken) return loginError('Facebook sign-in was cancelled or access was not granted.');
-    try {
-      await saveConnection(response.authResponse.accessToken, response.authResponse.expiresIn, response.authResponse.userID);
+    void saveConnection(response.authResponse.accessToken, response.authResponse.expiresIn, response.authResponse.userID).then(() => {
       if ($('instagram-permissions').checked) void discoverInstagram();
-    } catch (error) { loginError(error.message); }
+    }).catch(error => loginError(error.message));
   }, { scope, return_scopes: true, auth_type: 'rerequest' });
 });
 $('save-token').addEventListener('click', async () => {
