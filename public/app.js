@@ -1,3 +1,4 @@
+import { analyzeAds, compareSnapshots, signalNames } from '/analysis.mjs';
 import { EU, readReach, numberOrNull, demographicSummary, keywordComparison, channelFollowers, advertiserSummary, filterResearchAds } from '/shared.mjs';
 import { saveSearch, appendSearchBatch, getSearch, listSearches, migrateLegacyHistory, historyBundle } from '/history-store.mjs';
 
@@ -395,8 +396,55 @@ function acceptResult(result, { refreshFollowers = true, preserveView = false } 
   $('platform-filter').innerHTML = '<option value="all">All platforms</option>' + platforms.map(platform => `<option value="${E(platform)}">${E(platformNames[platform] ?? platform)}</option>`).join('');
   if (preserveView && platforms.includes(previousPlatform)) $('platform-filter').value = previousPlatform;
   $('export-csv').disabled = !result.ads.length; $('export-json').disabled = false;
-  renderComparison(); coveragePanel(result); renderResults({ refreshFollowers });
+  renderComparison(); renderAnalysis(); coveragePanel(result); renderResults({ refreshFollowers });
 }
+let latestAnalysis = null, baselineGeneration = 0;
+function renderAnalysisRows() {
+  if (!latestAnalysis) return;
+  const filter = $('analysis-filter').value;
+  const rows = latestAnalysis.rows.filter(row => filter === 'all' || (filter === 'duplicates' ? row.copyGroupSize > 1 : filter === 'missing' ? !row.title : row.signals.some(signal => signal.name === filter)));
+  rows.sort((a, b) => b.copyGroupSize - a.copyGroupSize || (a.ageDays ?? Infinity) - (b.ageDays ?? Infinity));
+  $('analysis-rows').innerHTML = rows.slice(0, 50).map(row => `<tr><td><button type="button" class="quiet-button" data-analysis-ad="${E(row.id)}">${E(row.advertiser)}</button><small class="analysis-ad-title">${E(row.title || 'Creative text not returned')}</small></td><td>${row.ageDays == null ? 'Unknown' : `${fmt(row.ageDays)} days`}</td><td>${row.copyGroup ? `#${row.copyGroup} · ${fmt(row.copyGroupSize)} ads` : '—'}</td><td>${row.signals.map(signal => `<span class="analysis-tag">${E(signal.name)}: “${E(signal.evidence)}”</span>`).join(' ') || 'No rule matched'}</td></tr>`).join('');
+  $('analysis-row-count').textContent = rows.length ? `Showing ${fmt(Math.min(50, rows.length))} of ${fmt(rows.length)} matching ads. Export the analysis for every row.` : 'No ads match this pattern.';
+}
+function renderAnalysis() {
+  const result = state.result;
+  $('analysis-section').hidden = !result?.ads.length;
+  if (!result?.ads.length) return;
+  latestAnalysis = analyzeAds(result);
+  const analysis = latestAnalysis;
+  $('analysis-summary').innerHTML = [[analysis.repeatedGroups, 'Repeated-copy groups'], [analysis.repeatedAds, 'Ads with repeated copy'], [analysis.missingCopy, 'Ads missing creative text'], [`${analysis.topFiveShare}%`, 'Share of ads from top 5 advertisers']].map(([value, label]) => `<div><strong>${typeof value === 'number' ? fmt(value) : value}</strong><span>${label}</span></div>`).join('');
+  const list = entries => entries.map(([label, count]) => `<div class="analysis-count"><span>${E(label)}</span><strong>${fmt(count)}</strong></div>`).join('');
+  $('analysis-signals').innerHTML = list(Object.entries(analysis.counts).sort((a, b) => b[1] - a[1]));
+  $('analysis-ages').innerHTML = list(Object.entries(analysis.ages));
+  renderAnalysisRows();
+  const generation = ++baselineGeneration;
+  $('analysis-diff').textContent = '';
+  $('analysis-baseline').innerHTML = '<option value="">Choose a previous search…</option>';
+  void listSearches().then(records => {
+    if (generation !== baselineGeneration) return;
+    $('analysis-baseline').innerHTML += records.filter(record => record.runId !== result.runId).map(record => `<option value="${E(record.runId)}">${E(time(record.captured_at))} · ${E(record.keywords.join(', '))} · ${fmt(record.adCount)} ads</option>`).join('');
+  }).catch(() => { $('analysis-diff').textContent = 'Saved search comparisons are unavailable in this browser.'; });
+}
+for (const name of signalNames) $('analysis-filter').insertAdjacentHTML('beforeend', `<option value="${E(name)}">${E(name)}</option>`);
+$('analysis-filter').addEventListener('change', renderAnalysisRows);
+$('analysis-rows').addEventListener('click', event => { const button = event.target.closest('[data-analysis-ad]'); if (button) { selectAd(button.dataset.analysisAd); $('ad-detail').scrollIntoView({ block: 'start', behavior: 'auto' }); } });
+$('analysis-baseline').addEventListener('change', async () => {
+  const selected = $('analysis-baseline').value, result = state.result;
+  if (!selected) { $('analysis-diff').textContent = ''; return; }
+  try {
+    const previous = await getSearch(selected);
+    if (state.result !== result || $('analysis-baseline').value !== selected) return;
+    if (!previous) throw new Error('Saved search not found.');
+    const diff = compareSnapshots(result, previous);
+    $('analysis-diff').textContent = `${fmt(diff.newlyObserved.length)} newly observed · ${fmt(diff.shared.length)} in both · ${fmt(diff.absent.length)} absent from this snapshot. ${diff.partial ? 'At least one search is partial. ' : ''}Different filters or archive coverage can explain changes; these are not confirmed launches or stopped ads.`;
+  } catch { $('analysis-diff').textContent = 'Could not load that saved search.'; }
+});
+$('analysis-export').addEventListener('click', () => {
+  if (!latestAnalysis) return;
+  const rows = latestAnalysis.rows.map(row => ({ ad_id: row.id, advertiser: row.advertiser, title: row.title, elapsed_days: row.ageDays, copy_group: row.copyGroup, matching_copy_ads: row.copyGroupSize, signals: row.signals.map(signal => `${signal.name}: ${signal.evidence}`).join(' | ') }));
+  downloadCSV(rows, ['ad_id', 'advertiser', 'title', 'elapsed_days', 'copy_group', 'matching_copy_ads', 'signals'], 'meta-ad-patterns.csv');
+});
 function renderComparison() {
   const result = state.result;
   if (!result || result.keywords.length < 2) { $('comparison-section').hidden = true; return; }
@@ -565,6 +613,37 @@ function bars(rows, name = value => value) {
   return rows.map(row => `<div class="bar-row"><span class="bar-label" title="${E(name(row.label))}">${E(name(row.label))}</span><div class="bar-track"><div class="bar-fill" style="width:${row.value / maximum * 100}%"></div></div><span class="bar-value">${fmt(row.value)}</span></div>`).join('');
 }
 const countryName = code => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code === 'UK' ? 'GB' : code); } catch { return code; } };
+const creativePreviews = new Map();
+const creativeRequests = new Set();
+function renderCreativePreview(ad) {
+  const container = $('creative-preview');
+  if (!container) return;
+  const key = `${state.tokenSource}:${state.profileGeneration}:${ad.id}`;
+  const preview = creativePreviews.get(key);
+  if (preview) {
+    container.innerHTML = preview.imageUrl
+      ? `<a class="creative-thumbnail" href="${E(libraryURL(ad))}" target="_blank" rel="noreferrer" aria-label="Open creative in Meta Ad Library"><img src="${E(preview.imageUrl)}" alt="Ad creative from ${E(ad.page_name ?? 'this advertiser')}" referrerpolicy="no-referrer" loading="lazy">${preview.mediaType === 'video' ? '<span class="creative-video-label">Video preview · View original to play</span>' : ''}</a>`
+      : `<p class="creative-preview-message">${E(preview.message)}</p>`;
+    container.querySelector('img')?.addEventListener('error', () => {
+      const fallback = { imageUrl: null, message: 'This thumbnail has expired or could not load. View the original ad to see its creative.' };
+      creativePreviews.set(key, fallback);
+      container.innerHTML = `<p class="creative-preview-message">${E(fallback.message)}</p>`;
+    }, { once: true });
+    return;
+  }
+  container.innerHTML = '<p class="creative-preview-message" role="status">Loading creative preview…</p>';
+  if (creativeRequests.has(key)) return;
+  creativeRequests.add(key);
+  void api('/api/creative', { adId: String(ad.id) }).then(result => {
+    creativePreviews.set(key, result);
+  }).catch(() => {
+    creativePreviews.set(key, { imageUrl: null, message: 'Creative preview unavailable. View the original ad to see its creative.' });
+  }).finally(() => {
+    creativeRequests.delete(key);
+    if (creativePreviews.size > 100) creativePreviews.delete(creativePreviews.keys().next().value);
+    if (String(state.selected) === String(ad.id) && key === `${state.tokenSource}:${state.profileGeneration}:${ad.id}`) renderCreativePreview(ad);
+  });
+}
 function renderDetail() {
   closeChannelPopover();
   const ad = state.result?.ads.find(item => item.id === state.selected); if (!ad) { $('ad-detail').innerHTML = emptyDetailHTML; return; }
@@ -577,12 +656,13 @@ function renderDetail() {
   const byGender = [...rows.reduce((map, row) => map.set(row.gender, (map.get(row.gender) ?? 0) + row.reach), new Map())].map(([label, value]) => ({ label, value }));
   const creative = (ad.ad_creative_bodies ?? []).join('\n\n'), headline = ad.ad_creative_link_titles?.[0];
   const targeting = (ad.target_locations ?? []).map(location => `${location.name ?? 'Unspecified'}${location.excluded ? ' (excluded)' : ''}`).join(', ');
-  $('ad-detail').innerHTML = `<div class="detail-heading"><span class="avatar">${E((ad.page_name ?? 'AD').slice(0, 2).toUpperCase())}</span><div class="detail-title"><h2>${E(ad.page_name ?? 'Unknown advertiser')}</h2><p>Library ID ${E(ad.id)} · ${E(date(ad.ad_delivery_start_time))}</p></div><button id="bookmark" class="bookmark-button ${state.saved.has(ad.id) ? 'saved' : ''}" aria-label="${state.saved.has(ad.id) ? 'Remove from shortlist' : 'Save to shortlist'}" aria-pressed="${state.saved.has(ad.id)}">${state.saved.has(ad.id) ? '★' : '☆'}</button></div>${headline ? `<p class="ad-headline">${textWithLinkButtons(headline, 'Visit website')}</p>` : ''}<div class="ad-copy">${adCopyHTML(creative)}</div><p class="ad-caption">${(ad.ad_creative_link_captions ?? []).map(caption => /^(?:https?:\/\/|www\.)?[^\s/]+\.[a-z]{2,}(?:[/:?#].*)?$/i.test(caption) ? linkButton(/^https?:\/\//i.test(caption) ? caption : `https://${caption}`, 'Visit website') : textWithLinkButtons(caption, 'Visit website')).join(' ')}</p><div class="detail-actions"><a href="${E(libraryURL(ad))}" target="_blank" rel="noreferrer">View original ad</a><a href="https://www.facebook.com/${encodeURIComponent(ad.page_id)}" target="_blank" rel="noreferrer">Advertiser page</a></div>
+  $('ad-detail').innerHTML = `<div class="detail-heading"><span class="avatar">${E((ad.page_name ?? 'AD').slice(0, 2).toUpperCase())}</span><div class="detail-title"><h2>${E(ad.page_name ?? 'Unknown advertiser')}</h2><p>Library ID ${E(ad.id)} · ${E(date(ad.ad_delivery_start_time))}</p></div><button id="bookmark" class="bookmark-button ${state.saved.has(ad.id) ? 'saved' : ''}" aria-label="${state.saved.has(ad.id) ? 'Remove from shortlist' : 'Save to shortlist'}" aria-pressed="${state.saved.has(ad.id)}">${state.saved.has(ad.id) ? '★' : '☆'}</button></div><section class="creative-preview-block" aria-label="Ad creative preview"><div class="creative-preview-heading"><h3>Ad creative</h3><a href="${E(libraryURL(ad))}" target="_blank" rel="noreferrer">View original ↗</a></div><div id="creative-preview" class="creative-preview"></div></section>${headline ? `<p class="ad-headline">${textWithLinkButtons(headline, 'Visit website')}</p>` : ''}<div class="ad-copy">${adCopyHTML(creative)}</div><p class="ad-caption">${(ad.ad_creative_link_captions ?? []).map(caption => /^(?:https?:\/\/|www\.)?[^\s/]+\.[a-z]{2,}(?:[/:?#].*)?$/i.test(caption) ? linkButton(/^https?:\/\//i.test(caption) ? caption : `https://${caption}`, 'Visit website') : textWithLinkButtons(caption, 'Visit website')).join(' ')}</p><div class="detail-actions"><a href="${E(libraryURL(ad))}" target="_blank" rel="noreferrer">View original ad</a><a href="https://www.facebook.com/${encodeURIComponent(ad.page_id)}" target="_blank" rel="noreferrer">Advertiser page</a></div>
     <section class="detail-block"><h3>Channels & followers <button id="edit-channels" class="quiet-button">Add follower counts</button></h3><div class="channel-cards">${channels.map(channel => `<div class="channel-card">${icon(channel.platform)}<div class="channel-description"><strong>${channelLink(ad, channel)}</strong></div><span class="channel-value">${followerValue(ad, channel)}</span></div>`).join('') || '<p class="demo-empty">Meta did not return publishing platforms for this ad.</p>'}</div></section>
     <section class="detail-block"><h3>Observed ad delivery</h3><div class="region-tabs"><button data-region="EU" class="${state.region === 'EU' ? 'active' : ''}" aria-pressed="${state.region === 'EU'}">European Union</button><button data-region="UK" class="${state.region === 'UK' ? 'active' : ''}" aria-pressed="${state.region === 'UK'}">United Kingdom</button></div><div class="reach-card"><strong>${fmt(state.region === 'EU' ? reach.eu : reach.uk)}</strong><span>Estimated accounts reached in ${state.region === 'EU' ? 'the EU' : 'the UK'}</span><p>${state.region === 'EU' ? 'Includes all EU locations reached by this ad, not only the countries in your search.' : 'Unavailable values mean Meta did not return UK reach.'}</p></div>
       <div class="demo-header"><span>Reach demographics</span><select id="demo-country" class="mini-select" aria-label="Demographic country"><option value="ALL">All reported countries</option>${observedCountries.map(code => `<option value="${E(code)}" ${state.demoCountry === code ? 'selected' : ''}>${E(countryName(code))}</option>`).join('')}</select></div>
       ${rows.length ? `<p class="detail-subtitle">Age · Sum of reported demographic cells</p><div class="demographic-bars">${bars(byAge)}</div><div class="demo-header">Gender</div><div class="demographic-bars gender-bars">${bars(byGender, value => ({ male: 'Male', female: 'Female', unknown: 'Unknown' })[value])}</div><div class="demo-header">Location<button id="export-demographics" class="quiet-button">Export details</button></div><div class="demographic-bars">${bars(demo.countries.slice(0, 8), countryName)}</div><details><summary class="small muted">Full location, age & gender table (${fmt(rows.length)} cells)</summary><table class="demographic-table"><thead><tr><th>Location</th><th>Age</th><th>Gender</th><th>Reach</th></tr></thead><tbody>${rows.map(row => `<tr><td>${E(countryName(row.country))}</td><td>${E(row.age)}</td><td>${E(row.gender)}</td><td>${fmt(row.reach)}</td></tr>`).join('')}</tbody></table></details><p class="chart-note">Missing demographic cells remain unavailable. Reported cells can differ from the overall reach estimate.</p>` : '<p class="demo-empty">No demographic breakdown was returned for this region. This does not mean the ad reached nobody.</p>'}
     </section><section class="detail-block"><h3>Advertiser’s targeting settings</h3><div class="audience-settings"><div class="setting"><span>Age range</span><strong>${E(ad.target_ages?.length ? ad.target_ages.join('–') + (ad.target_ages.at(-1) === '65' ? '+' : '') : 'Not returned')}</strong></div><div class="setting"><span>Gender</span><strong>${E(ad.target_gender ?? 'Not returned')}</strong></div><div class="setting full"><span>Locations</span><strong>${E(targeting || 'Not returned')}</strong></div></div><p class="chart-note">Targeting settings describe who was eligible. Delivery describes who Meta reports reached.</p></section><section class="detail-block"><h3>Your research notes</h3><textarea id="research-note" class="notes-input" placeholder="Hook, offer, proof, price, next action…">${E(state.notes[ad.id] ?? '')}</textarea></section>`;
+  renderCreativePreview(ad);
   $('ad-detail').scrollTop = previousScroll;
   $('bookmark').addEventListener('click', () => { state.saved.has(ad.id) ? state.saved.delete(ad.id) : state.saved.add(ad.id); store(KEYS.saved, [...state.saved]); renderResults(); });
   $('edit-channels').addEventListener('click', () => openProfile(ad));

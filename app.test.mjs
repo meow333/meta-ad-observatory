@@ -7,6 +7,8 @@ import { advertiserSummary, filterResearchAds } from './public/shared.mjs';
 import { advertiserProfile } from './profiles.mjs';
 import { createServer, validateSearch } from './server.mjs';
 import vercelHandler from './api/index.mjs';
+import { snapshotThumbnail } from './creative.mjs';
+import { analyzeAds, compareSnapshots } from './public/analysis.mjs';
 import { addAppSecretProof, readCredentials } from './credentials.mjs';
 import { graphRead } from './profiles.mjs';
 import { requestAds, redact } from './research.mjs';
@@ -134,7 +136,7 @@ async function invoke(server, method, url, input, headers = { 'x-meta-access-tok
 test('Vercel entrypoint serves the page, assets, and config without a port listener', async () => {
   const server = new EventEmitter();
   server.on('request', vercelHandler);
-  for (const url of ['/', '/history', '/app.js', '/app.css', '/geist-latin.woff2', '/api/config']) {
+  for (const url of ['/', '/history', '/app.js', '/analysis.mjs', '/app.css', '/geist-latin.woff2', '/api/config']) {
     const result = await invoke(server, 'GET', url, undefined, {});
     assert.equal(result.status, 200, url);
     assert.ok(result.text.length > 0, url);
@@ -148,6 +150,56 @@ test('the page and configuration load without exposing the env token', async () 
   assert.equal(config.appId, '140872018059136'); assert.equal(config.checkoutMarkets.length, 29);
   assert.equal('accessToken' in config, false); assert.equal('META_ACCESS_TOKEN' in config, false);
   const script = await invoke(server, 'GET', '/app.js'); assert.equal(script.status, 200); assert.match(script.text, /window.FB.login/);
+});
+
+test('ad analysis deduplicates IDs, groups matching copy and retains missing dates and text', () => {
+  const result = { captured_at: '2026-12-01T12:00:00Z', ads: [
+    { id: '1', page_id: 'a', ad_creative_bodies: ['Free trial. Book now.'], ad_delivery_start_time: '2026-11-30T12:00:00Z' },
+    { id: '2', page_id: 'b', ad_creative_bodies: ['  FREE TRIAL.  Book now. '], ad_delivery_start_time: '2026-01-01' },
+    { id: '3', page_id: 'a' },
+    { id: '3', page_id: 'a' },
+    { id: '4', page_id: 'c', ad_creative_bodies: ['Limited time: 25% off.'], ad_delivery_start_time: '2027-01-01' },
+  ] };
+  const output = analyzeAds(result);
+  assert.equal(output.total, 4); assert.equal(output.missingCopy, 1);
+  assert.equal(output.repeatedGroups, 1); assert.equal(output.repeatedAds, 2);
+  assert.equal(output.rows[0].copyGroup, output.rows[1].copyGroup);
+  assert.equal(output.counts.trial, 2); assert.equal(output.counts.discount, 1);
+  assert.equal(output.rows[0].signals.find(signal => signal.name === 'book').evidence, 'Book now');
+  assert.equal(output.ages.Unknown, 2); assert.equal(output.rows[0].ageDays, 1);
+});
+
+test('snapshot comparison reports observed IDs without inventing launch or stop events', () => {
+  assert.deepEqual(compareSnapshots({ complete: false, ads: [{ id: '1' }, { id: '2' }] },
+    { complete: true, ads: [{ id: 2 }, { id: '3' }] }),
+    { newlyObserved: ['1'], absent: ['3'], shared: ['2'], partial: true });
+});
+
+test('creative thumbnails use snapshot media, never profile images or arbitrary hosts', () => {
+  assert.deepEqual(snapshotThumbnail(JSON.stringify({ video_preview_image_url: 'https://scontent.xx.fbcdn.net/video.jpg?a=1&b=2' }).replaceAll('&', '&amp;')),
+    { imageUrl: 'https://scontent.xx.fbcdn.net/video.jpg?a=1&b=2', mediaType: 'video' });
+  assert.equal(snapshotThumbnail('<img src="https://scontent.xx.fbcdn.net/profile.jpg">'), null);
+  assert.equal(snapshotThumbnail(JSON.stringify({ original_image_url: 'https://example.com/image.jpg' })), null);
+  assert.equal(snapshotThumbnail(JSON.stringify({ original_image_url: 'https://scontent.xx.fbcdn.net/image.jpg?access_token=secret' })), null);
+});
+
+test('creative endpoint keeps credentials server-side and fetches only the fixed snapshot host', async () => {
+  let calls = 0;
+  const server = createServer({ credentialsImpl: async () => ({ token: 'server-secret' }), fetchImpl: async (url, options) => {
+    calls++;
+    assert.equal(url.hostname, 'www.facebook.com');
+    assert.equal(url.searchParams.get('access_token'), 'server-secret');
+    assert.equal(url.searchParams.get('id'), '123');
+    assert.equal(options.redirect, 'manual');
+    return new Response(JSON.stringify({ original_image_url: 'https://scontent.xx.fbcdn.net/creative.jpg' }));
+  } });
+  const result = await invoke(server, 'POST', '/api/creative', { adId: '123' }, {});
+  assert.equal(JSON.parse(result.text).imageUrl, 'https://scontent.xx.fbcdn.net/creative.jpg');
+  assert.doesNotMatch(result.text, /server-secret/);
+  assert.equal((await invoke(server, 'POST', '/api/creative', { adId: 'https://example.com' }, {})).status, 400);
+  assert.equal(calls, 1);
+  const unavailable = createServer({ credentialsImpl: async () => ({ token: 'server-secret' }), fetchImpl: async () => new Response('', { status: 302 }) });
+  assert.equal(JSON.parse((await invoke(unavailable, 'POST', '/api/creative', { adId: '123' }, {})).text).imageUrl, null);
 });
 
 test('custom delivery dates are validated before querying Meta', () => {

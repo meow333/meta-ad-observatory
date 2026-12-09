@@ -17,6 +17,20 @@ Custom dates are inclusive and filter delivery overlap, not the first launch dat
 Choose All ads to include ads that are no longer active. Meta archive coverage still limits historical results.
 The selected date range is saved with browser search history and JSON snapshots.
 Reported reach remains Meta's returned total; it is not recalculated for the selected dates.
+
+The Ad patterns panel runs locally without AI or additional API calls. It groups normalized matching
+creative text, labels English offer and call-to-action phrases with their matching evidence,
+shows elapsed time since first start, and reports the top five advertisers' share of returned ads.
+Missing creative text and unknown dates remain explicit. These rules require human review;
+matching copy is not matching imagery, and age does not prove continuous delivery or profit.
+Compare saved searches by Library ID to see newly observed, shared, and absent records.
+Different search filters, partial searches, and archive coverage can explain differences.
+Export analysis CSV includes all rows; the on-screen inspection table shows at most 50.
+
+The right panel requests a thumbnail only for the selected ad, from Meta's individual snapshot.
+Image and video-poster previews are shown when the snapshot contains supported media URLs.
+Snapshot credentials stay on the server. Meta can restrict snapshots or omit media; in that case
+the panel retains View original instead of showing an unrelated image. The preview is best effort.
 Select an ad to inspect its copy, publisher channels, regional reach, and demographics.
 Results show five ads per page. Previous and Next load the next visible rows.
 Follower lookups refresh for the visible advertisers on each page load, with at most two lookups running together.

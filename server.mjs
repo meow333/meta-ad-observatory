@@ -8,6 +8,7 @@ import { CHECKOUT_MARKETS, ALL_MARKETS, CHECKOUT_CURRENCIES, PRICING_VERSION, ma
 import { advertiserProfile, discoverOwnInstagram } from './profiles.mjs';
 import { keywordComparison } from './data.mjs';
 import { readCredentials, describeMetaError } from './credentials.mjs';
+import { creativePreview } from './creative.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const profileCache = new Map();
@@ -51,6 +52,18 @@ export function createRequestHandler({ fetchImpl = fetch, persist = true, waitIm
     const url = new URL(request.url, 'http://localhost');
     try {
       const credentials = url.pathname.startsWith('/api/') ? await credentialsImpl() : {};
+      if (request.method === 'POST' && url.pathname === '/api/creative') {
+        const input = await body(request);
+        if (!/^\d{1,30}$/.test(input.adId ?? '')) return json(response, 400, { error: 'A valid Ad Library ID is required.' });
+        const token = getToken(request, credentials);
+        if (!token) return json(response, 401, { error: 'Connect Meta to load this creative.' });
+        try {
+          const preview = await creativePreview({ adId: input.adId, token, appSecret: credentials.appSecret, fetchImpl });
+          return json(response, 200, preview ?? { imageUrl: null, message: 'Meta did not make a thumbnail available. View the original ad to see its creative.' });
+        } catch {
+          return json(response, 200, { imageUrl: null, message: 'The creative preview could not load. View the original ad to see its creative.' });
+        }
+      }
       if (request.method === 'GET' && url.pathname === '/api/config') {
         return json(response, 200, { appId: credentials.appId, apiVersion: baseConfig.apiVersion,
           serverTokenAvailable: Boolean(credentials.token), appSecretAvailable: Boolean(credentials.appSecret), markets: ALL_MARKETS,
@@ -174,7 +187,7 @@ export function createRequestHandler({ fetchImpl = fetch, persist = true, waitIm
         return response.end(csv(rows, columns));
       }
       if (request.method !== 'GET') return json(response, 405, { error: 'Method not allowed.' });
-      const files = { '/': ['public/index.html', 'text/html'], '/app.css': ['public/app.css', 'text/css'], '/app.js': ['public/app.js', 'text/javascript'], '/shared.mjs': ['public/shared.mjs', 'text/javascript'],
+      const files = { '/': ['public/index.html', 'text/html'], '/app.css': ['public/app.css', 'text/css'], '/app.js': ['public/app.js', 'text/javascript'], '/shared.mjs': ['public/shared.mjs', 'text/javascript'], '/analysis.mjs': ['public/analysis.mjs', 'text/javascript'],
         '/history': ['public/history.html', 'text/html'], '/history.js': ['public/history.js', 'text/javascript'], '/history.css': ['public/history.css', 'text/css'], '/history-store.mjs': ['public/history-store.mjs', 'text/javascript'],
         '/theme.js': ['public/theme.js', 'text/javascript'], '/theme.css': ['public/theme.css', 'text/css'],
         '/geist-latin.woff2': ['public/geist-latin.woff2', 'font/woff2'], '/geist-latin-ext.woff2': ['public/geist-latin-ext.woff2', 'font/woff2'],
