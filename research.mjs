@@ -137,6 +137,22 @@ async function previousSnapshot(outputDir, scope) {
   return null;
 }
 
+export function deliveryDateRange(config, capturedAt = new Date().toISOString()) {
+  const today = capturedAt.slice(0, 10);
+  if (config.dateStart != null || config.dateEnd != null) {
+    for (const value of [config.dateStart, config.dateEnd]) {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+          !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) {
+        throw new Error('Choose valid start and end dates.');
+      }
+    }
+    if (config.dateStart > config.dateEnd) throw new Error('Start date must be on or before end date.');
+    if (config.dateEnd > today) throw new Error('End date cannot be in the future.');
+    return { dateStart: config.dateStart, dateEnd: config.dateEnd };
+  }
+  return { dateStart: new Date(Date.parse(capturedAt) - (config.lookbackDays || 90) * 86_400_000).toISOString().slice(0, 10), dateEnd: today };
+}
+
 export async function collect({ token, appSecret, config, fetchImpl = fetch, wait = sleep, log = console.log, checkOnly = false, signal, onPage = () => {} }) {
   const ads = new Map();
   const searches = [];
@@ -145,7 +161,7 @@ export async function collect({ token, appSecret, config, fetchImpl = fetch, wai
   const pageLimit = checkOnly ? 1 : Number.isFinite(config.maxPagesPerSearch) && config.maxPagesPerSearch > 0 ? Math.floor(config.maxPagesPerSearch) : Infinity;
   let selectedFields = [...(config.includeReach === false ? METADATA_FIELDS : FIELDS)];
   const capturedAt = new Date().toISOString();
-  const minimumDate = new Date(Date.parse(capturedAt) - config.lookbackDays * 86_400_000).toISOString().slice(0, 10);
+  const { dateStart, dateEnd } = deliveryDateRange(config, capturedAt);
   const queries = checkOnly ? config.searches.slice(0, 1) : [...config.searches];
   for (let index = 0; index < (config.pageIds ?? []).length && !checkOnly; index += 10) {
     queries.push({ segment: 'Selected advertisers', term: `pages:${config.pageIds.slice(index, index + 10).join(',')}`, pageIds: config.pageIds.slice(index, index + 10) });
@@ -160,7 +176,7 @@ export async function collect({ token, appSecret, config, fetchImpl = fetch, wai
         const params = {
           ad_type: 'ALL', ad_active_status: config.activeStatus,
           ad_reached_countries: JSON.stringify(config.countries),
-          ad_delivery_date_min: minimumDate,
+          ad_delivery_date_min: dateStart, ad_delivery_date_max: dateEnd,
           fields: selectedFields.join(','), limit: checkOnly ? 5 : config.limit,
           ...(query.pageIds ? { search_page_ids: JSON.stringify(query.pageIds) } : { search_terms: query.term, search_type: 'KEYWORD_UNORDERED' }),
           ...(after ? { after } : {}),
@@ -208,7 +224,7 @@ export async function collect({ token, appSecret, config, fetchImpl = fetch, wai
   return {
     captured_at: capturedAt, api_version: config.apiVersion,
     countries: config.countries, active_status_filter: config.activeStatus,
-    minimum_delivery_date: minimumDate, requested_fields: selectedFields,
+    minimum_delivery_date: dateStart, maximum_delivery_date: dateEnd, requested_fields: selectedFields,
     scope: JSON.stringify({ countries: config.countries, activeStatus: config.activeStatus, searches: queries }),
     cancelled, complete: !cancelled && errors.length === 0 && searches.length === queries.length && searches.every(record => !record.truncated),
     searches, errors, ads: [...ads.values()],

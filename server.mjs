@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
-import { collect, csv, prepareRows, redact, requestAds } from './research.mjs';
+import { collect, csv, prepareRows, redact, requestAds, deliveryDateRange } from './research.mjs';
 import { CHECKOUT_MARKETS, ALL_MARKETS, CHECKOUT_CURRENCIES, PRICING_VERSION, marketCoverage, libraryLink } from './markets.mjs';
 import { advertiserProfile, discoverOwnInstagram } from './profiles.mjs';
 import { keywordComparison } from './data.mjs';
@@ -34,9 +34,11 @@ export function validateSearch(input) {
   if (!['ACTIVE', 'ALL', 'INACTIVE'].includes(input.status ?? 'ACTIVE')) throw new Error('Choose a valid ad status.');
   if (input.includeReach != null && typeof input.includeReach !== 'boolean') throw new Error('Choose whether to include reach metrics.');
   if (input.runId != null && (typeof input.runId !== 'string' || !/^[a-f0-9-]{36}$/.test(input.runId))) throw new Error('Choose a valid search ID.');
-  return { runId: input.runId, keywords, coverage: marketCoverage(countries), status: input.status ?? 'ACTIVE',
+  const lookbackDays = Math.min(365, Math.max(1, Number(input.lookbackDays) || 90));
+  const dates = deliveryDateRange({ ...input, lookbackDays });
+  return { ...dates, runId: input.runId, keywords, coverage: marketCoverage(countries), status: input.status ?? 'ACTIVE',
     includeReach: input.includeReach !== false,
-    lookbackDays: Math.min(365, Math.max(1, Number(input.lookbackDays) || 90)),
+    lookbackDays,
   };
 }
 
@@ -111,7 +113,7 @@ export function createRequestHandler({ fetchImpl = fetch, persist = true, waitIm
           ...options, signal: AbortSignal.any([options.signal, abort.signal]),
         }), ...(waitImpl ? { wait: waitImpl } : {}), config: {
           ...baseConfig, countries: queryCountries, activeStatus: search.status, includeReach,
-          lookbackDays: search.lookbackDays, limit: 100, maxPagesPerSearch: null,
+          lookbackDays: search.lookbackDays, dateStart: search.dateStart, dateEnd: search.dateEnd, limit: 100, maxPagesPerSearch: null,
           searches: search.keywords.map(term => ({ term, segment: 'Keyword research' })), pageIds: [],
         }, log: message => send({ type: 'progress', message }) });
         if (snapshot.errors.length && !snapshot.ads.length) {

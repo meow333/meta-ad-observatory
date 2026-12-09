@@ -12,6 +12,11 @@ cd META-RESEARCH
 npm run dev -- --port 3001
 Then open http://localhost:3001 in a browser.
 Search up to eight keywords, separated by commas or new lines.
+Delivered in supports the existing lookback presets and a Custom date range with From and Through dates.
+Custom dates are inclusive and filter delivery overlap, not the first launch date.
+Choose All ads to include ads that are no longer active. Meta archive coverage still limits historical results.
+The selected date range is saved with browser search history and JSON snapshots.
+Reported reach remains Meta's returned total; it is not recalculated for the selected dates.
 Select an ad to inspect its copy, publisher channels, regional reach, and demographics.
 Results show five ads per page. Previous and Next load the next visible rows.
 Follower lookups refresh for the visible advertisers on each page load, with at most two lookups running together.

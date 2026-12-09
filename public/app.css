@@ -29,3 +29,5 @@ dialog{border:1px solid var(--line);border-radius:16px;padding:26px;max-width:51
 .pagination .quiet-button{min-height:36px;padding:7px 12px;border:1px solid var(--line);background:white}
 .pagination .quiet-button:disabled{opacity:.45;cursor:default}
 .notice a[target="_blank"],.page-footer a[target="_blank"]{display:inline-flex;align-items:center;min-height:28px;padding:4px 8px;border:1px solid currentColor;border-radius:6px;text-decoration:none}
+
+#date-range-fields:not([hidden]){display:flex;flex-wrap:wrap;gap:12px;align-items:end;flex-basis:100%}#date-range-fields .option-field{flex:1;min-width:140px}#date-range-fields input{width:100%;min-width:0}#date-range-fields p{flex-basis:100%;margin:0}

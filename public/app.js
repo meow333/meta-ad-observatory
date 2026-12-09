@@ -278,18 +278,33 @@ function coveragePanel(result) {
 
 $('keywords').addEventListener('input', keywordCount);
 document.querySelectorAll('[data-keyword]').forEach(button => button.addEventListener('click', () => { $('keywords').value = button.dataset.keyword; keywordCount(); $('keywords').focus(); }));
+function updateDateRange() {
+  const custom = $('lookback').value === 'custom';
+  $('date-range-fields').hidden = !custom;
+  for (const id of ['date-start', 'date-end']) {
+    $(id).disabled = !custom; $(id).required = custom;
+    $(id).max = new Date().toISOString().slice(0, 10);
+  }
+  $('date-end').min = $('date-start').value;
+}
+$('lookback').addEventListener('change', updateDateRange);
+$('date-start').addEventListener('change', updateDateRange);
+updateDateRange();
 $('search-form').addEventListener('submit', async event => {
   event.preventDefault();
   const keywords = parseKeywords();
   if (!keywords.length || keywords.length > 200 || keywords.some(keyword => keyword.length > 100)) return showError('Enter one to 200 keywords, each at most 100 characters.');
   if (!state.countries.size) return showError('Choose at least one target country.');
   if (state.tokenSource === 'browser' && state.connection?.expiresAt && state.connection.expiresAt <= Date.now()) return showError('Your browser’s Facebook connection expired. Reconnect to continue.', 'AUTH_REQUIRED');
+  if ($('lookback').value === 'custom' && (!$('date-start').value || !$('date-end').value || $('date-start').value > $('date-end').value)) return showError('Choose a valid date range with the start on or before the end.');
   try { await flushHistory(); } catch { /* Storage errors are shown separately. */ }
   state.controller?.abort(); const controller = new AbortController(); state.controller = controller;
   let resolveSearch;
   state.searchFinished = new Promise(resolve => { resolveSearch = resolve; });
   const query = { runId: crypto.randomUUID(), keywords, countries: [...state.countries], status: $('status').value,
-    includeReach: $('include-reach').checked, lookbackDays: Number($('lookback').value) };
+    includeReach: $('include-reach').checked, ...($('lookback').value === 'custom'
+      ? { dateStart: $('date-start').value, dateEnd: $('date-end').value }
+      : { lookbackDays: Number($('lookback').value) }) };
   let pendingResult = { runId: query.runId, keywords, query, captured_at: new Date().toISOString(), ads: [], complete: false,
     selectedCountries: state.config.markets.filter(market => state.countries.has(market.code)), includeReach: query.includeReach }, completed = false, batchSequence = 0;
   history.replaceState(null, '', `/?search=${encodeURIComponent(query.runId)}`);
@@ -714,7 +729,9 @@ function restoreSearch(record) {
   state.countries = new Set(query.countries ?? (record.selectedCountries?.length ? record.selectedCountries.map(market => market.code ?? market) : record.countries ?? [...state.countries]));
   $('keywords').value = record.keywords?.join('\n') ?? ''; keywordCount(); renderMarkets();
   $('status').value = query.status ?? record.active_status_filter ?? 'ACTIVE';
-  $('lookback').value = String(query.lookbackDays ?? 90);
+  $('lookback').value = query.dateStart && query.dateEnd ? 'custom' : String(query.lookbackDays ?? 90);
+  $('date-start').value = query.dateStart ?? ''; $('date-end').value = query.dateEnd ?? '';
+  updateDateRange();
   acceptResult(record, { refreshFollowers: false });
   const view = record.view ?? {};
   $('result-filter').value = view.filter ?? ''; $('sort').value = view.sort ?? 'eu';

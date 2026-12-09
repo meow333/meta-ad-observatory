@@ -150,6 +150,37 @@ test('the page and configuration load without exposing the env token', async () 
   const script = await invoke(server, 'GET', '/app.js'); assert.equal(script.status, 200); assert.match(script.text, /window.FB.login/);
 });
 
+test('custom delivery dates are validated before querying Meta', () => {
+  const valid = { keywords: ['yoga'], dateStart: '2025-11-01', dateEnd: '2025-11-30' };
+  assert.equal(validateSearch(valid).dateStart, valid.dateStart);
+  for (const dates of [
+    { dateStart: '2025-02-30', dateEnd: '2025-03-01' },
+    { dateStart: '2025-12-01', dateEnd: '2025-11-01' },
+    { dateStart: '2025-11-01' },
+    { dateEnd: '2025-11-30' },
+    { dateStart: '2025-11-01', dateEnd: '9999-01-01' },
+  ]) assert.throws(() => validateSearch({ keywords: ['yoga'], ...dates }));
+});
+
+test('custom delivery window reaches every Meta page and is recorded in the result', async () => {
+  let calls = 0;
+  const server = createServer({ persist: false, waitImpl: async () => {}, fetchImpl: async url => {
+    assert.equal(url.searchParams.get('ad_delivery_date_min'), '2025-11-01');
+    assert.equal(url.searchParams.get('ad_delivery_date_max'), '2025-11-30');
+    assert.equal(url.searchParams.get('ad_active_status'), 'ALL');
+    calls++;
+    return Response.json({ data: [{ id: String(calls), ad_delivery_start_time: '2025-01-01' }],
+      ...(calls === 1 ? { paging: { cursors: { after: 'next' }, next: 'https://graph.facebook.com/next' } } : {}) });
+  } });
+  const response = await invoke(server, 'POST', '/api/search', { keywords: ['yoga'], countries: ['GB'], status: 'ALL', dateStart: '2025-11-01', dateEnd: '2025-11-30' });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
+  const result = response.text.split('\n\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6))).find(message => message.type === 'complete').result;
+  assert.equal(result.minimum_delivery_date, '2025-11-01');
+  assert.equal(result.maximum_delivery_date, '2025-11-30');
+  assert.equal(result.ads.length, 2); // An earlier launch does not exclude delivery within the period.
+});
+
 test('web search sends only eligible countries, requests demographics, and compares multiple keywords', async () => {
   const countries = [];
   const server = createServer({ persist: false, waitImpl: async () => {}, fetchImpl: async url => {
