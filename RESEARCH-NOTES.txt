@@ -56,7 +56,25 @@ Turn off Include reach & demographics to query available basic metadata for ever
 Commercial archive coverage outside EU/UK is limited even when reach fields are omitted.
 Australia, Brazil, India, Japan, Mexico, South Korea, and the US also receive public Ad Library links.
 
-Continue with Facebook saves the access token in this browser and renews it after login.
+Shared team connection (when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are configured):
+1. Apply migrations/001_shared_meta_connection.sql in the Supabase SQL editor.
+2. Keep META_ACCESS_TOKEN configured initially; it establishes the Facebook identity allowed to replace the connection.
+3. Reconnect Facebook once to exchange the login token for a long-lived token and save it encrypted in Supabase.
+All visitors then use the latest shared token on the server. Old browser tokens cannot override it.
+The server reads the database for every API request. Tabs refresh connection status every minute and on focus.
+Long-lived Meta tokens are never returned to the browser. Supabase's service key stays on the server.
+The table enables RLS and revokes access from anonymous and authenticated clients.
+Tokens use AES-256-GCM with a key derived from META_APP_SECRET, or META_TOKEN_ENCRYPTION_KEY when configured.
+Keep the encryption secret stable. Changing it requires restoring the previous secret or an administrator-led reset.
+Within seven days of expiry, active browsers attempt renewal using an available Facebook SDK session, at most once per day per tab.
+If Facebook cannot provide a fresh valid token, the owner must reconnect. An expired or revoked token cannot itself be refreshed.
+All five requested permissions are verified before a new shared token is saved.
+Until the table exists, searches use the server environment token and shared updates show the setup requirement.
+If Supabase becomes unavailable after setup, requests fail rather than silently falling back to an old token.
+Set the same Supabase and Meta variables in Vercel; .env.local is excluded from Git.
+SUPABASE_DB_URL is for applying migrations; the running app uses Supabase's HTTPS REST API.
+
+Without Supabase configured, Continue with Facebook retains the earlier browser-local token behavior.
 App ID: 140872018059136. Enable JavaScript SDK login and allow the local domain in Facebook Login settings.
 The developer dashboard may require additional setup before login is available.
 META_APP_SECRET in .env.local signs Graph requests when the app requires appsecret_proof.

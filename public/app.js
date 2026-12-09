@@ -112,7 +112,7 @@ function toast(message) {
   clearTimeout(state.toastTimer); $('toast').textContent = message; $('toast').hidden = false;
   state.toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
 }
-function authHeaders() { return state.tokenSource === 'browser' && state.connection?.accessToken ? { 'x-meta-access-token': state.connection.accessToken } : {}; }
+function authHeaders() { if (state.config?.sharedConnectionMode) return {}; return state.tokenSource === 'browser' && state.connection?.accessToken ? { 'x-meta-access-token': state.connection.accessToken } : {}; }
 async function api(endpoint, data) {
   const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(data) });
   const result = await response.json();
@@ -123,6 +123,28 @@ function parseKeywords() { return [...new Set($('keywords').value.split(/[,\n]/)
 function keywordCount() { const count = parseKeywords().length; $('keyword-count').textContent = `${count} keyword${count === 1 ? '' : 's'}`; }
 
 function connectionUI() {
+  if (state.config?.sharedConnectionMode) {
+    const connection = state.config.connection ?? {};
+    const expired = connection.reconnectRequired || (connection.expiresAt && connection.expiresAt <= Date.now());
+    const connected = state.config.serverTokenAvailable;
+    $('connection-button').classList.toggle('connected', connected && !expired);
+    $('connection-label').textContent = expired ? 'Reconnect shared connection' : connected ? 'Shared Meta connection' : 'Connect project to Meta';
+    $('connection-status').textContent = state.config.storageMessage || (expired
+      ? 'The shared connection needs Facebook reconnection by its owner.'
+      : connection.version ? `Shared by the whole team${connection.expiresAt ? ` · Expires ${time(connection.expiresAt)}` : ''}. Reconnecting replaces it for everyone.`
+      : 'Using the server environment token. Reconnect Facebook to save the shared connection in Supabase.');
+    $('connection-description').textContent = 'Visitors use the shared project connection. Its owner can reconnect here to update it for the whole team.';
+    $('save-token').textContent = 'Update shared connection';
+    $('token-source').hidden = true;
+    document.querySelector('label[for="token-source"]').hidden = true;
+    $('disconnect-button').hidden = true;
+    $('instagram-permissions').checked = true;
+    $('instagram-permissions').disabled = true;
+    $('facebook-login').disabled = state.config.storageReady === false;
+    $('save-token').disabled = state.config.storageReady === false;
+    $('server-signing-status').textContent = 'API requests use the latest server-side shared token. Tokens are encrypted in Supabase and are not stored in this browser.';
+    return;
+  }
   const usingBrowser = state.tokenSource === 'browser' && Boolean(state.connection?.accessToken);
   const expired = usingBrowser && state.connection?.expiresAt && state.connection.expiresAt <= Date.now();
   const connected = usingBrowser || Boolean(state.config?.serverTokenAvailable);
@@ -139,7 +161,37 @@ function connectionUI() {
     ? 'App secret loaded. This server automatically signs requests for your current access token.'
     : 'App secret not loaded. If Meta requires request signing, add META_APP_SECRET to this project’s .env.local.';
 }
-function saveConnection(accessToken, expiresIn, userId, source = 'facebook') {
+let savingSharedConnection = false, lastAutoRenewAttempt = 0, invalidConnectionVersion = null;
+async function refreshSharedStatus() {
+  if (!state.config?.sharedConnectionMode) return;
+  const response = await fetch('/api/config', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Could not check the shared connection.');
+  const next = await response.json(), previousVersion = state.config.connection?.version;
+  if (next.connection?.version && next.connection.version === invalidConnectionVersion) next.connection.reconnectRequired = true;
+  state.config = next;
+  connectionUI();
+  if (next.connection?.version !== previousVersion) {
+    resetProfiles();
+    if (state.result) renderResults({ refreshFollowers: true });
+  }
+}
+async function saveConnection(accessToken, expiresIn, userId, source = 'facebook', automatic = false) {
+  if (state.config?.sharedConnectionMode) {
+    if (savingSharedConnection) return;
+    savingSharedConnection = true;
+    try {
+      const response = await fetch('/api/connection', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-meta-connection-update': '1' }, body: JSON.stringify({ accessToken }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save the shared connection.');
+      state.connection = null; state.tokenSource = 'server';
+      localStorage.removeItem(KEYS.connection); store(KEYS.tokenSource, 'server');
+      store('omnibuz:meta:shared-version', result.connection.version);
+      invalidConnectionVersion = null;
+      await refreshSharedStatus();
+      if (!automatic) { $('login-error').hidden = true; $('connection-dialog').close(); toast('Shared connection updated for everyone.'); }
+      return;
+    } finally { savingSharedConnection = false; }
+  }
   state.connection = { accessToken, userId, source, expiresAt: expiresIn ? Date.now() + Number(expiresIn) * 1000 : null };
   if (!store(KEYS.connection, state.connection)) throw new Error('The browser could not save this connection. Allow storage for this site.');
   state.tokenSource = 'browser'; store(KEYS.tokenSource, 'browser'); resetProfiles();
@@ -176,25 +228,25 @@ function facebookSDK() {
 }
 async function prepareFacebook() {
   const button = $('facebook-login'); button.disabled = true;
-  try { await facebookSDK(); button.disabled = false; } catch (error) { button.disabled = false; loginError(error.message); }
+  try { await facebookSDK(); button.disabled = Boolean(state.config?.sharedConnectionMode && !state.config.storageReady); } catch (error) { button.disabled = false; loginError(error.message); }
 }
 $('connection-button').addEventListener('click', () => { connectionUI(); $('connection-dialog').showModal(); void prepareFacebook(); });
 $('facebook-login').addEventListener('click', () => {
   if (!window.FB) { void prepareFacebook(); return; }
-  const scope = $('instagram-permissions').checked ? 'ads_read,pages_show_list,pages_read_engagement,instagram_basic,instagram_manage_insights' : 'ads_read';
+  const scope = (state.config?.sharedConnectionMode || $('instagram-permissions').checked) ? 'ads_read,pages_show_list,pages_read_engagement,instagram_basic,instagram_manage_insights' : 'ads_read';
   $('login-error').hidden = true;
-  window.FB.login(response => {
+  window.FB.login(async response => {
     if (!response.authResponse?.accessToken) return loginError('Facebook sign-in was cancelled or access was not granted.');
     try {
-      saveConnection(response.authResponse.accessToken, response.authResponse.expiresIn, response.authResponse.userID);
+      await saveConnection(response.authResponse.accessToken, response.authResponse.expiresIn, response.authResponse.userID);
       if ($('instagram-permissions').checked) void discoverInstagram();
     } catch (error) { loginError(error.message); }
   }, { scope, return_scopes: true, auth_type: 'rerequest' });
 });
-$('save-token').addEventListener('click', () => {
+$('save-token').addEventListener('click', async () => {
   const token = $('manual-token').value.trim();
   if (!token || /\s/.test(token)) return loginError('Paste a complete access token without spaces.');
-  try { saveConnection(token, null, null, 'manual'); $('manual-token').value = ''; } catch (error) { loginError(error.message); }
+  try { await saveConnection(token, null, null, 'manual'); $('manual-token').value = ''; } catch (error) { loginError(error.message); }
 });
 $('disconnect-button').addEventListener('click', () => { state.connection = null; state.tokenSource = 'server'; store(KEYS.tokenSource, 'server'); localStorage.removeItem(KEYS.connection); resetProfiles(); connectionUI(); toast('This browser’s saved token was removed.'); });
 async function discoverInstagram() {
@@ -296,7 +348,7 @@ $('search-form').addEventListener('submit', async event => {
   const keywords = parseKeywords();
   if (!keywords.length || keywords.length > 200 || keywords.some(keyword => keyword.length > 100)) return showError('Enter one to 200 keywords, each at most 100 characters.');
   if (!state.countries.size) return showError('Choose at least one target country.');
-  if (state.tokenSource === 'browser' && state.connection?.expiresAt && state.connection.expiresAt <= Date.now()) return showError('Your browser’s Facebook connection expired. Reconnect to continue.', 'AUTH_REQUIRED');
+  if (!state.config?.sharedConnectionMode && state.tokenSource === 'browser' && state.connection?.expiresAt && state.connection.expiresAt <= Date.now()) return showError('Your browser’s Facebook connection expired. Reconnect to continue.', 'AUTH_REQUIRED');
   if ($('lookback').value === 'custom' && (!$('date-start').value || !$('date-end').value || $('date-start').value > $('date-end').value)) return showError('Choose a valid date range with the start on or before the end.');
   try { await flushHistory(); } catch { /* Storage errors are shown separately. */ }
   state.controller?.abort(); const controller = new AbortController(); state.controller = controller;
@@ -349,6 +401,7 @@ $('search-form').addEventListener('submit', async event => {
           if (message.libraryOnly?.length) coveragePanel(message);
           showError(message.message, message.code);
           if (message.code === 'AUTH_REQUIRED') {
+            if (state.config?.sharedConnectionMode && state.config.connection) { invalidConnectionVersion = state.config.connection.version; state.config.connection.reconnectRequired = true; }
             if (state.tokenSource === 'browser' && state.connection) { state.connection.expiresAt = Date.now() - 1; store(KEYS.connection, state.connection); }
             connectionUI();
           }
@@ -841,11 +894,45 @@ $('import-file').addEventListener('change', async event => {
 });
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => $(button.dataset.close).close()));
 document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', event => { if (event.target !== dialog) return; const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); }));
-window.addEventListener('storage', event => { if (event.key === KEYS.connection) { state.connection = load(KEYS.connection, null); connectionUI(); } });
+function synchronizeConnection(forceRefresh = false) {
+  if (state.config?.sharedConnectionMode) { void refreshSharedStatus().catch(() => {}); return; }
+  const connection = load(KEYS.connection, null);
+  const tokenSource = load(KEYS.tokenSource, 'server');
+  const changed = JSON.stringify(connection) !== JSON.stringify(state.connection) || tokenSource !== state.tokenSource;
+  if (!changed && !forceRefresh) return;
+  state.connection = connection;
+  state.tokenSource = tokenSource;
+  resetProfiles();
+  connectionUI();
+  $('connection-test-result').hidden = true;
+  if (state.result) renderResults({ refreshFollowers: true });
+}
+window.addEventListener('storage', event => {
+  if (event.storageArea === localStorage && [null, KEYS.connection, KEYS.tokenSource, KEYS.ownIG, 'omnibuz:meta:shared-version'].includes(event.key)) {
+    synchronizeConnection(event.key === KEYS.ownIG);
+  }
+});
+window.addEventListener('focus', () => synchronizeConnection());
+async function tryRenewSharedConnection() {
+  const connection = state.config?.connection;
+  if (!state.config?.sharedConnectionMode || !state.config.storageReady || !connection?.expiresAt || document.hidden ||
+      connection.expiresAt > Date.now() + 7 * 86400000 || Date.now() - lastAutoRenewAttempt < 86400000) return;
+  lastAutoRenewAttempt = Date.now();
+  try {
+    const fb = await facebookSDK();
+    const auth = await new Promise(resolve => { const timer = setTimeout(() => resolve(null), 7000); fb.getLoginStatus(response => { clearTimeout(timer); resolve(response.authResponse ?? null); }, true); });
+    if (auth?.accessToken) await saveConnection(auth.accessToken, auth.expiresIn, auth.userID, 'facebook', true);
+  } catch { /* A fresh Facebook login may be required; never hide the reconnect state. */ }
+}
+setInterval(() => {
+  if (!document.hidden && state.config?.sharedConnectionMode) void refreshSharedStatus().then(tryRenewSharedConnection).catch(() => {});
+}, 60000);
+
 
 try {
   const response = await fetch('/api/config'); if (!response.ok) throw new Error('The research server did not return its configuration.');
   state.config = await response.json();
+  if (state.config.sharedConnectionMode) { state.connection = null; state.tokenSource = 'server'; localStorage.removeItem(KEYS.connection); store(KEYS.tokenSource, 'server'); }
   if (!state.config.serverTokenAvailable && state.tokenSource === 'server' && state.connection?.accessToken) state.tokenSource = 'browser';
   state.countries = new Set(state.config.checkoutMarkets.map(market => market.code));
   $('market-source').textContent = `${state.config.checkoutMarkets.length} checkout markets · ${state.config.currencies.join(', ')} · Pricing ${state.config.pricingVersion}`;

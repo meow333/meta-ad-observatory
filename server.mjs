@@ -7,14 +7,15 @@ import { collect, csv, prepareRows, redact, requestAds, deliveryDateRange } from
 import { CHECKOUT_MARKETS, ALL_MARKETS, CHECKOUT_CURRENCIES, PRICING_VERSION, marketCoverage, libraryLink } from './markets.mjs';
 import { advertiserProfile, discoverOwnInstagram } from './profiles.mjs';
 import { keywordComparison } from './data.mjs';
-import { readCredentials, describeMetaError } from './credentials.mjs';
+import { readCredentials, readEnvironmentCredentials, describeMetaError } from './credentials.mjs';
+import { replaceSharedConnection } from './shared-connection.mjs';
 import { creativePreview } from './creative.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const profileCache = new Map();
 const igCache = new Map();
 const baseConfig = JSON.parse(await fs.readFile(path.join(ROOT, 'research-config.json'), 'utf8'));
-const getToken = (request, credentials) => request.headers['x-meta-access-token']?.trim() || credentials.token;
+const getToken = (request, credentials) => credentials.sharedMode ? credentials.token : request.headers['x-meta-access-token']?.trim() || credentials.token;
 const credentialKey = token => createHash('sha256').update(token).digest('hex').slice(0, 24);
 
 function json(response, status, body) {
@@ -47,10 +48,23 @@ export function createServer(options = {}) {
   return http.createServer(createRequestHandler(options));
 }
 
-export function createRequestHandler({ fetchImpl = fetch, persist = true, waitImpl, credentialsImpl = readCredentials } = {}) {
+export function createRequestHandler({ fetchImpl = fetch, persist = true, waitImpl, credentialsImpl = readCredentials,
+  sharedConfigImpl = readEnvironmentCredentials, replaceConnectionImpl = replaceSharedConnection } = {}) {
   return async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     try {
+      if (request.method === 'POST' && url.pathname === '/api/connection') {
+        const origin = request.headers.origin;
+        const host = request.headers['x-forwarded-host'] || request.headers.host;
+        if (request.headers['x-meta-connection-update'] !== '1' || !origin || new URL(origin).host !== host) {
+          return json(response, 403, { error: 'Update the connection from this site.' });
+        }
+        const config = await sharedConfigImpl();
+        if (!config.supabaseUrl || !config.supabaseServiceKey) return json(response, 503, { error: 'Configure Supabase to save the shared connection.' });
+        const input = await body(request);
+        const connection = await replaceConnectionImpl(input.accessToken, { ...config, apiVersion: baseConfig.apiVersion });
+        return json(response, 200, { connection });
+      }
       const credentials = url.pathname.startsWith('/api/') ? await credentialsImpl() : {};
       if (request.method === 'POST' && url.pathname === '/api/creative') {
         const input = await body(request);
@@ -66,7 +80,7 @@ export function createRequestHandler({ fetchImpl = fetch, persist = true, waitIm
       }
       if (request.method === 'GET' && url.pathname === '/api/config') {
         return json(response, 200, { appId: credentials.appId, apiVersion: baseConfig.apiVersion,
-          serverTokenAvailable: Boolean(credentials.token), appSecretAvailable: Boolean(credentials.appSecret), markets: ALL_MARKETS,
+          sharedConnectionMode: Boolean(credentials.sharedMode), storageReady: credentials.storageReady ?? false, storageMessage: credentials.storageMessage ?? null, connection: credentials.connection ?? null, serverTokenAvailable: Boolean(credentials.token), appSecretAvailable: Boolean(credentials.appSecret), markets: ALL_MARKETS,
           checkoutMarkets: CHECKOUT_MARKETS, currencies: CHECKOUT_CURRENCIES, pricingVersion: PRICING_VERSION,
         });
       }
@@ -74,7 +88,7 @@ export function createRequestHandler({ fetchImpl = fetch, persist = true, waitIm
         const input = await body(request);
         const token = getToken(request, credentials);
         const diagnostic = { appId: credentials.appId, apiVersion: baseConfig.apiVersion,
-          tokenSource: request.headers['x-meta-access-token'] ? 'browser' : 'server',
+          tokenSource: !credentials.sharedMode && request.headers['x-meta-access-token'] ? 'browser' : 'server',
           appSecretAvailable: Boolean(credentials.appSecret), proofAttached: Boolean(token && credentials.appSecret),
         };
         if (!token) return json(response, 200, { ...diagnostic, ok: false, code: 'AUTH_REQUIRED', message: 'Connect Facebook or add an access token first.' });
@@ -138,7 +152,7 @@ export function createRequestHandler({ fetchImpl = fetch, persist = true, waitIm
         const result = { ...snapshot, runId, keywords: search.keywords,
           includeReach, limitedCoverage: search.coverage.libraryOnly.length > 0,
           selectedCountries: search.coverage.selected, libraryOnly: manualLinks,
-          comparisons: keywordComparison(snapshot.ads, search.keywords), tokenSource: request.headers['x-meta-access-token'] ? 'browser' : 'server',
+          comparisons: keywordComparison(snapshot.ads, search.keywords), tokenSource: !credentials.sharedMode && request.headers['x-meta-access-token'] ? 'browser' : 'server',
         };
         if (closed) return response.end();
         const output = path.join(ROOT, 'outputs');

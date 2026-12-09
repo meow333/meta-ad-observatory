@@ -5,16 +5,19 @@ import { CHECKOUT_MARKETS, CHECKOUT_CURRENCIES, marketCoverage } from './markets
 import { demographics, keywordComparison, channelFollowers } from './data.mjs';
 import { advertiserSummary, filterResearchAds } from './public/shared.mjs';
 import { advertiserProfile } from './profiles.mjs';
-import { createServer, validateSearch } from './server.mjs';
-import vercelHandler from './api/index.mjs';
+import { createServer as createProductionServer, validateSearch } from './server.mjs';
+import { createVercelHandler } from './api/index.mjs';
 import { snapshotThumbnail } from './creative.mjs';
 import { analyzeAds, compareSnapshots } from './public/analysis.mjs';
-import { addAppSecretProof, readCredentials } from './credentials.mjs';
+import { addAppSecretProof, readCredentials, readEnvironmentCredentials } from './credentials.mjs';
 import { graphRead } from './profiles.mjs';
 import { requestAds, redact } from './research.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+
+const createServer = options => createProductionServer({ credentialsImpl: readEnvironmentCredentials, ...options });
+const vercelHandler = createVercelHandler({ credentialsImpl: readEnvironmentCredentials });
 
 test('target countries follow the nine checkout currencies, with transparent API coverage', () => {
   assert.equal(CHECKOUT_CURRENCIES.length, 9);
@@ -141,6 +144,30 @@ test('Vercel entrypoint serves the page, assets, and config without a port liste
     assert.equal(result.status, 200, url);
     assert.ok(result.text.length > 0, url);
   }
+});
+
+test('shared mode ignores stale browser tokens for all Meta requests', async () => {
+  const server = createServer({ persist: false, credentialsImpl: async () => ({ token: 'shared-latest', appId: 'app', sharedMode: true }),
+    fetchImpl: async (url, options) => {
+      assert.equal(options.headers.Authorization, 'Bearer shared-latest');
+      return Response.json({ data: [] });
+    } });
+  const response = await invoke(server, 'POST', '/api/test-connection', {});
+  assert.equal(JSON.parse(response.text).tokenSource, 'server');
+  assert.equal(JSON.parse(response.text).ok, true);
+});
+
+test('shared reconnect rejects cross-origin writes and returns only safe connection metadata', async () => {
+  let calls = 0;
+  const server = createServer({ sharedConfigImpl: async () => ({ supabaseUrl: 'https://project.supabase.co', supabaseServiceKey: 'private' }),
+    replaceConnectionImpl: async token => { calls++; assert.equal(token, 'incoming'); return { version: 'new-version', connected: true }; } });
+  const input = { accessToken: 'incoming' };
+  assert.equal((await invoke(server, 'POST', '/api/connection', input, { origin: 'https://evil.example', host: 'tool.example', 'x-meta-connection-update': '1' })).status, 403);
+  assert.equal(calls, 0);
+  const response = await invoke(server, 'POST', '/api/connection', input, { origin: 'https://tool.example', host: 'tool.example', 'x-meta-connection-update': '1' });
+  assert.equal(response.status, 200); assert.equal(calls, 1);
+  assert.deepEqual(JSON.parse(response.text), { connection: { version: 'new-version', connected: true } });
+  assert.doesNotMatch(response.text, /incoming|private/);
 });
 
 test('the page and configuration load without exposing the env token', async () => {
