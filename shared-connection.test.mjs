@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encryptToken, decryptToken, publicConnection, readSharedConnection, replaceSharedConnection, REQUIRED_PERMISSIONS } from './shared-connection.mjs';
 const config = { appId: 'app', appSecret: 'private-app-secret', token: 'initial-token', supabaseUrl: 'https://project.supabase.co', supabaseServiceKey: 'private-service-key' };
-function fakeMeta({ incomingOwner = 'owner', incomingScopes = REQUIRED_PERMISSIONS, expired = false, exchangeFails = false } = {}) {
+function fakeMeta({ incomingOwner = 'owner', incomingScopes = REQUIRED_PERMISSIONS, expired = false, initialExpired = false, exchangeFails = false } = {}) {
   let saved;
   return {
     get saved() { return saved; },
@@ -15,9 +15,10 @@ function fakeMeta({ incomingOwner = 'owner', incomingScopes = REQUIRED_PERMISSIO
       }
       if (url.pathname.endsWith('/debug_token')) {
         const incoming = url.searchParams.get('input_token') === 'incoming-token';
-        return Response.json({ data: { is_valid: true, app_id: 'app', type: 'USER', user_id: incoming ? incomingOwner : 'owner',
+        const initial = url.searchParams.get('input_token') === 'initial-token';
+        return Response.json({ data: { is_valid: !(initial && initialExpired), app_id: 'app', type: 'USER', user_id: incoming ? incomingOwner : 'owner',
           scopes: incoming ? incomingScopes : REQUIRED_PERMISSIONS,
-          expires_at: Math.floor(Date.now() / 1000) + (expired && incoming ? -100 : 5000000) } });
+          expires_at: Math.floor(Date.now() / 1000) + ((expired && incoming) || (initial && initialExpired) ? -100 : 5000000) } });
       }
       if (url.pathname.endsWith('/oauth/access_token')) return exchangeFails ? Response.json({}, { status: 400 }) : Response.json({ access_token: 'long-lived-token' });
       throw new Error('Unexpected URL');
@@ -48,6 +49,15 @@ test('a visitor cannot replace the shared token with their own Facebook identity
   const meta = fakeMeta({ incomingOwner: 'visitor' });
   await assert.rejects(replaceSharedConnection('incoming-token', config, { fetchImpl: meta.fetch }), /owns the project/);
   assert.equal(meta.saved, undefined);
+});
+test('an expired configured token can identify the owner, but only a fresh owner token is saved', async () => {
+  const meta = fakeMeta({ initialExpired: true });
+  const status = await replaceSharedConnection('incoming-token', config, { fetchImpl: meta.fetch });
+  assert.equal(status.connected, true);
+  assert.equal(decryptToken(meta.saved.encrypted_token, config), 'long-lived-token');
+  const expired = fakeMeta({ initialExpired: true, expired: true });
+  await assert.rejects(replaceSharedConnection('incoming-token', config, { fetchImpl: expired.fetch }));
+  assert.equal(expired.saved, undefined);
 });
 test('expired, partially authorized and unexchangeable tokens never replace the connection', async () => {
   for (const options of [{ expired: true }, { incomingScopes: ['ads_read'] }, { exchangeFails: true }]) {

@@ -49,13 +49,13 @@ export async function readSharedConnection(config, { fetchImpl = fetch } = {}) {
   if (record.app_id !== config.appId) throw new Error('Stored connection belongs to a different Meta app.');
   return { record, token: decryptToken(record.encrypted_token, config) };
 }
-async function debugToken(token, config, fetchImpl) {
+async function debugToken(token, config, fetchImpl, { identityOnly = false } = {}) {
   const url = new URL(`https://graph.facebook.com/${config.apiVersion || 'v26.0'}/debug_token`);
   url.searchParams.set('input_token', token);
   const response = await fetchImpl(url, { headers: { Authorization: `Bearer ${config.appId}|${config.appSecret}` }, signal: AbortSignal.timeout(15000) });
   const data = (await response.json()).data;
-  if (!response.ok || !data?.is_valid || String(data.app_id) !== config.appId || !data.user_id ||
-      (data.expires_at && data.expires_at * 1000 <= Date.now())) throw new Error('Facebook connection is invalid, expired, or belongs to another app. Reconnect Facebook.');
+  if (!response.ok || !data || String(data.app_id) !== config.appId || !data.user_id ||
+      (!identityOnly && (!data.is_valid || (data.expires_at && data.expires_at * 1000 <= Date.now())))) throw new Error('Facebook connection is invalid, expired, or belongs to another app. Reconnect Facebook.');
   if (data.type !== 'USER') throw new Error('Connect using a Facebook user token.');
   return data;
 }
@@ -64,7 +64,7 @@ export async function replaceSharedConnection(incomingToken, config, { fetchImpl
   if (!config.appSecret) throw new Error('META_APP_SECRET is required to verify and extend the Facebook connection.');
   const current = await readSharedConnection(config, { fetchImpl });
   // An existing project token establishes the administrator for the first save.
-  const ownerId = current?.record.owner_user_id || (config.token ? (await debugToken(config.token, config, fetchImpl)).user_id : null);
+  const ownerId = current?.record.owner_user_id || (config.token ? (await debugToken(config.token, config, fetchImpl, { identityOnly: true })).user_id : null);
   if (!ownerId) throw new Error('Configure an initial META_ACCESS_TOKEN to establish the connection owner.');
   const incoming = await debugToken(incomingToken, config, fetchImpl);
   if (String(incoming.user_id) !== String(ownerId)) throw new Error('Only the Facebook account that owns the project connection can replace it.');
